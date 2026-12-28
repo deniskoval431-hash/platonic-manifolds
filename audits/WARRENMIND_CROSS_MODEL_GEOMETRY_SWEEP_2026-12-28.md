@@ -115,6 +115,41 @@ The donor was switched to a different family entirely: **Gemma 4 12B** (48 layer
 
 Artifacts: `experiments/exp_warrenmind_nf4_crossfamily_384.py`, `results/results_warrenmind_nf4_crossfamily_384_2026-12-28.json`, `results/results_warrenmind_nf4_crossfamily_384_r2_2026-12-28.json` (+ `.sha256`).
 
+## Errata and corrected results (2026-12-28, after external review by Neutrino)
+
+External review of the open code identified two errors in the published scripts. Both confirmed by the author against the committed source.
+
+**Error 1 (all published scripts): the retrieval metric scored the wrong match.** Held-out query *i* corresponds to archive row `n_train + i` (400+i of 500), but Hits@K counted row *i* and MRR ranked row *i* — wrong-match retrieval. All `top1@K` and `MRR` values in the sections above are invalid, including the same-family tables. Correct chance baselines with 500 candidates: chance@K = K/500, i.e. **@10 = 2/100, @50 = 10/100, @100 = 20/100, @250 = 50/100, @400 = 80/100**. In particular, top1@400 ≈ 80–90/100 — the level the original sections reported as "5× chance" — is *at chance* and was never evidence.
+
+**Error 2 (cross-family arm): Gemma received Qwen token IDs.** Chunks were built with the recipient tokenizer and embedded directly by the donor; identical IDs are not identical tokens across vocabularies. The donor never read the text. The cross-family results in Addendum 3 are invalid as published.
+
+**Withdrawn:** Findings 3, 8, 9, and the ranking half of 10 (the "discrimination threshold at 384", the "non-monotonic passage-band peak", "cross-family rank-correct but not metric-preserving"). **Standing unchanged:** every paired-cosine result (alignment deepening with granularity 0.65→0.84; the quantization equivalence, cos identical to three decimals), which the indexing error never touched.
+
+**Corrected protocol:** true match = `n_train + i`; chance@K = K/500 recorded in each receipt; cross-family donor tokenizes chunk *text* with its own tokenizer; **model matrices and similarity matrices saved (npz)** so any future metric question is answerable without re-running the GPU.
+
+**Corrected results (all GPU-quantized lane, chance@10 = 2/100):**
+
+| arm | top1@10 | MRR | held-out cos |
+|---|---|---|---|
+| same-family L=48 | 73–99 | 0.70–0.99 | 0.65–0.85 |
+| same-family L=96 | 91–99 | 0.85–0.98 | 0.72–0.82 |
+| same-family L=192 | 94–100 | 0.93–0.98 | 0.78–0.81 |
+| same-family L=384 | 78–94 | 0.73–0.93 | 0.66–0.77 |
+| same-family L=768 | 95–100 | 0.93–1.00 | 0.79–0.84 |
+| cross-family L=384 (native tokenizers) | 61–91 | 0.49–0.78 | 0.57–0.60 |
+
+**Corrected findings:**
+
+C1. **Held-out transported retrieval is near-ceiling at every granularity examined** (48→768 tokens; top1@10 78–100 vs chance 2, MRR 0.73–1.00). There is no discrimination threshold and no rank paradox; the apparent structure in the withdrawn sections was the metric artifact. This is compatible with, and stronger than, the ~99%-level transfer claims that motivated the audit.
+
+C2. **Cross-family transport with native tokenizers is strong and metric-preserving:** top1@10 61–91/100 with held-out cosine 0.57–0.60 — both ranking and geometry survive the family switch when both models read the same text. Mid layers transfer best (D30~R17: 91/100); late layers weakest (61/100) — an inversion of the withdrawn late-layer claim.
+
+C3. **Residual structure worth keeping:** a mild dip at L=384 mid-layers (78–94 vs 91–100 elsewhere) and consistently slightly weaker late layers in the same-family arms. Small, replicated, unexplained — left on the record.
+
+Open item, stated honestly: the bf16-vs-NF4 equivalence now rests on the cosine identity (three decimals) and not yet on a corrected-retrieval bf16 control; the GPU cannot hold the 7B in bf16 (see the compute note above), and the layer-split harness for that control is designed but not built.
+
+Artifacts: `experiments/exp_warrenmind_nf4_corrected_arms.py`, `results/rung3c_*.json` (corrected receipts, 6 arms), `results/rung3c_*.npz` (saved matrices).
+
 ## Artifacts
 
 - `experiments/exp_warrenmind_cross_model_geometry_sweep.py` — the v4 sweep script (single file, stdlib + torch + sklearn)
