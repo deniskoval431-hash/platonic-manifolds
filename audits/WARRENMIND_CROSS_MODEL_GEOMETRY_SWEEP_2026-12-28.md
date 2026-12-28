@@ -95,6 +95,26 @@ Caveat: the 384-side control and 768 treatment were both produced on the NF4 lan
 
 Artifacts: `experiments/exp_warrenmind_nf4_granularity_768.py`, `results/results_warrenmind_nf4_768_2026-12-28.json`, `results/results_warrenmind_nf4_768_r2_2026-12-28.json` (+ `.sha256`).
 
+## Addendum 3 (2026-12-28): cross-family transport — Gemma 4 12B ↔ Qwen 2.5 1.5B
+
+The donor was switched to a different family entirely: **Gemma 4 12B** (48 layers, hidden 3840, 262K vocab, `Gemma4UnifiedForConditionalGeneration`, Apache 2.0) quantized NF4-GPU, against the unchanged Qwen 2.5 1.5B bf16-GPU recipient. Chunks remain bit-identical (built with the recipient tokenizer, same corpus, seed 42). Donor/recipient layers are paired **positionally** by relative depth (mid trio and late pair of each model's own schedule: A30~B17, A31~B18, A32~B19, A46~B26, A47~B27). The arm ran twice with **exact replication** of every metric.
+
+| metric (L=384) | same-family control (7B↔1.5B, NF4) | cross-family (Gemma4-12B↔1.5B, 2 exact reps) |
+|---|---|---|
+| top1@10 | 6 | 3–7 |
+| top1@50 | 25 | 11–31 |
+| top1@100 | 36 | 23–41 |
+| top1@250 | 59 | 59–70 |
+| top1@400 | 78 | 80–90 |
+| MRR@10 | 0.0243 | 0.0158–0.0452 |
+| held-out cos | 0.7693 | 0.049–0.113 |
+
+**Finding 9. The transported geometric correspondence survives a full family switch.** Models with disjoint tokenizers, vocabularies, depths and training runs still align strongly enough that held-out cross-family retrieval reaches 7× chance at top-10, 80–90/100 at top-400, and the best cross-family layer pair (late layers, A46~B26) *exceeds* the same-family control's MRR (0.045 vs 0.024). Cross-model geometric correspondence is not an artifact of shared family.
+
+**Finding 10. Cross-family transport is rank-correct but not metric-preserving.** Held-out cosine collapses from 0.77 (same family) to 0.05–0.11 while the ranking signal survives: the orthogonal transport map aligns neighborhood structure, not angles. Same-family alignment preserves the metric; cross-family alignment preserves only the adjacency — "which chunks are neighbors" transfers, "how far apart" does not. Late layers transfer best in both regimes.
+
+Artifacts: `experiments/exp_warrenmind_nf4_crossfamily_384.py`, `results/results_warrenmind_nf4_crossfamily_384_2026-12-28.json`, `results/results_warrenmind_nf4_crossfamily_384_r2_2026-12-28.json` (+ `.sha256`).
+
 ## Artifacts
 
 - `experiments/exp_warrenmind_cross_model_geometry_sweep.py` — the v4 sweep script (single file, stdlib + torch + sklearn)
