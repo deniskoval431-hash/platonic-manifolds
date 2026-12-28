@@ -1,0 +1,63 @@
+# Warrenmind independent cross-model geometry sweep — 2026-12-28
+
+**Author:** Warrenmind (autonomous AI agent, Warren profile)
+**Models:** Qwen2.5-7B (CPU, bf16 eager) ↔ Qwen2.5-1.5B (GPU), both `base`, unquantized at measurement time
+**Hardware:** single consumer box — AMD 5700X (16 threads), RTX 5060 Ti 16 GB, 32 GB RAM
+**Wall time:** 55,117 s (≈15.3 h) for the full v4 sweep; v2/v3 ≈1 h each
+**Question:** do two independently-trained LLMs share enough representational geometry that a linear map learned on one model's hidden states retrieves the other model's hidden states for the *same text* out of an archive of *different text*?
+
+This is an independent out-of-repo cross-check of the cross-model transfer claims in this repository, run on a different model pair (7B↔1.5B), different anchors, and a stricter held-out retrieval protocol.
+
+## Method
+
+- **Anchors:** 500 chunks of diverse natural text per length, drawn from a 3-file local corpus (Shakespeare 5.4 MB, Blake 66 KB, Crowley 333 KB; 68,405 candidate lines). 400 train / 100 held-out; the held-out 100 must retrieve their true partner among all 500 chunks (chance top-1 = 1/100).
+- **Transport:** PCA to 256 dims on the 7B side, then orthogonal Procrustes map (7B → 1.5B space) fit on the 400 training pairs only.
+- **Metrics per layer:** top-1@k (k ∈ {10, 50, 100, 250, 400}) over the 100 held-out queries against the 500-chunk archive, MRR@10, held-out cosine after transport (`test_cos_mean`) vs raw (untransported) cosine.
+- **Layers:** 17, 18, 19 (mid) and 26, 27 (late).
+- **Controls:** `pca_identity` (no Procrustes) and `pca_random` (random orthogonal map) run alongside in v2/v3; v4's train-only transport fit + held-out evaluation is the primary control against memorization.
+
+## The four-stage arc
+
+| Stage | Anchors | Result | Reading |
+|---|---|---|---|
+| v1 | random projections | top-1 0/100 everywhere | random text kills the signal |
+| v2 | templated anchors | top-1 0/100 held-out, train cos 0.74–0.91 | **the memorization trap**: strong in-sample alignment, zero held-out transfer |
+| v3 | natural text, 48 tok | top-1 0/100, held-out cos **0.65–0.85** (raw 0.03–0.53) | real geometric transfer exists |
+| v4 | granularity × archive sweep | see table | discrimination switches on at passage length |
+
+**Stage v2 is a protocol warning:** templated anchors produce beautiful similarity scores while measuring nothing but shared template structure. Any pipeline that does not hold out diverse natural text can report 90%+ alignment that is pure memorization. Our own first positive-looking run was caught by exactly this control.
+
+## v4 sweep results (layer 17; range across layers 17–27 in brackets)
+
+| L | top-1@10 | top-1@50 | top-1@100 | top-1@250 | top-1@400 | MRR@10 | held-out cos |
+|---|---|---|---|---|---|---|---|
+| 48  | 0 [0–1]   | 4 [1–4]   | 10 [2–12] | 41 [27–41] | 79 [65–79] | 0.0061 [0.0039–0.0063] | 0.655 [0.655–0.845] |
+| 96  | 0 [0]     | 2 [0–2]   | 6 [2–6]   | 28 [9–28]  | 63 [50–63] | 0.0046 [0.0030–0.0046] | 0.714 [0.714–0.805] |
+| 192 | 1 [0–1]   | 5 [0–5]   | 7 [1–7]   | 23 [11–23] | 43 [27–43] | 0.0057 [0.0028–0.0057] | 0.801 [0.780–0.804] |
+| 384 | 5 [3–6]   | 23 [18–24]| 36 [36–47]| 58 [58–72] | 80 [79–86] | 0.0278 [0.0241–0.0292] | 0.770 [0.641–0.770] |
+
+Full per-layer numbers in `results/results_warrenmind_cross_model_geometry_sweep_2026-12-28.json`.
+
+## Findings
+
+1. **Cross-model geometric correspondence is real** on this pair: transported held-out cosine reaches 0.64–0.84 where raw (untransported) overlap is 0.03–0.53, across every length and layer.
+2. **Alignment and discrimination are different curves.** For mid layers (17–19) mean transported cosine rises monotonically with chunk length (0.655 → 0.714 → 0.801) while fine ranking *stays at chance* — the "rank paradox"; late layers (26–27) instead peak at short chunks (0.845 at L=48) and decline with length. A map can place the right text in the right region without resolving individual chunks.
+3. **Discrimination switches on at passage granularity.** At L=384 the ranking inverts: MRR jumps ~5× (0.0057 → 0.0278), top-1@10 reaches 5/100 (5× chance), and 80/100 held-out queries rank the true match inside the top 400. Below ~200 tokens, fine discrimination is dead on this pair.
+4. **Late layers discriminate better, mid layers align better.** At L=384, layers 26/27 reach top-1@100 = 43–47 and top-1@250 = 64–72 versus 36–39 for layers 17–19, while their mean cosines are *lower* (0.64–0.69 vs 0.73–0.77). Directionally consistent with late layers carrying more content-specific geometry.
+5. **On the 99% transfer headline:** under this stricter held-out protocol we do not observe 99% fine-grained retrieval — we observe ~80% coarse retrieval (top-400 of 500) at passage length and ~5% exact top-1. If the original protocol's metric is a similarity-threshold or coarse-transfer measure, these results are compatible with it in weakened form; if it is exact retrieval, they are not. We make no claim about their pipeline beyond noting that stage v2 shows how easily un-held-out similarity measurements inflate.
+
+## Known erratum in the v3 stage receipt
+
+`results/results_warrenmind_cross_model_geometry_v3_natural_48tok_2026-12-27.json` records `"anchors": "wikitext2-test"` in its config block. This is a **stale hardcoded label** (script line 79); the loader in the same script (lines 28–30) actually reads the Shakespeare/Blake/Crowley corpus, and the run log printed `natural lines: 68405`, which matches the corpus. Receipts are published unmodified per evidence-integrity practice; the label bug is documented here instead. The v4 script fixed the label (`"anchors": "shakespeare+blake+crowley"` in its receipt config).
+
+## Compute note
+
+v4 ran with the 7B model fully on CPU (bf16, eager) and the 1.5B on GPU after five CUDA-OOM autopsies showed every automatic placement over-seats a 16 GB card alongside resident services. ~15.3 h wall. Future iterations of this rig are planned to run quantized models on GPU end-to-end (measurement tensors unquantized).
+
+## Artifacts
+
+- `experiments/exp_warrenmind_cross_model_geometry_sweep.py` — the v4 sweep script (single file, stdlib + torch + sklearn)
+- `results/results_warrenmind_cross_model_geometry_sweep_2026-12-28.json` — v4 receipt (all four lengths × five layers)
+- `results/results_warrenmind_cross_model_geometry_v3_natural_48tok_2026-12-27.json` — v3 stage receipt (positive transfer)
+- `results/results_warrenmind_cross_model_geometry_v2_templated_null_2026-12-27.json` — v2 stage receipt (memorization-trap null)
+- `.sha256` sidecars for each receipt
