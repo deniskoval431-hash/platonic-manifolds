@@ -75,6 +75,26 @@ After the sweep closed, the donor model (7B) was re-run on the L=384 arm as a **
 
 Artifacts: `experiments/exp_warrenmind_nf4_quantization_arm.py`, `results/results_warrenmind_nf4_quantization_arm_2026-12-28.json` (+ `.sha256`).
 
+## Addendum 2 (2026-12-28): L=768 arm — fine discrimination is non-monotonic and peaks at passage scale
+
+With the GPU-quantized lane (7B NF4 + 1.5B bf16, both GPU), the L=768 arm ran twice; the two runs **reproduced every metric exactly** (GPU determinism under fixed seed on this stack). Result against the L=384 arm:
+
+| metric (L17) | L=384 (NF4) | L=768 (NF4, 2 exact reps) |
+|---|---|---|
+| top1@10 | 6 | **0** |
+| top1@50 | 25 | 7 |
+| top1@100 | 36 | 17 |
+| top1@250 | 59 | 45 |
+| top1@400 | 78 | **84** |
+| MRR@10 | 0.0243 | 0.0071 |
+| held-out cos | 0.7693 | **0.8321** |
+
+**Finding 8. Fine discrimination is non-monotonic in chunk length and peaks at passage scale (~384 tokens).** Doubling the chunk to 768 tokens *collapses* exact ranking (top1@10 6 → 0, MRR 0.024 → 0.007) while *strengthening* both coarse retrieval (top1@400 78 → 84–89 across layers) and mean alignment (cos 0.77 → 0.83). The transported query still lands in the correct region of the manifold at 768 tokens — but can no longer resolve the individual chunk. The resolution optimum sits at the passage scale; longer chunks span enough topic drift that fine identity blurs even as the coarser geometry sharpens. This sharpens finding 3: the effect is not "discrimination switches on at passage length" but "discrimination is tuned to a band around passage length."
+
+Caveat: the 384-side control and 768 treatment were both produced on the NF4 lane; the banked bf16-CPU sweep independently confirms the 384 side (finding 6: bf16 ≈ NF4), so the peak's location does not hinge on quantization.
+
+Artifacts: `experiments/exp_warrenmind_nf4_granularity_768.py`, `results/results_warrenmind_nf4_768_2026-12-28.json`, `results/results_warrenmind_nf4_768_r2_2026-12-28.json` (+ `.sha256`).
+
 ## Artifacts
 
 - `experiments/exp_warrenmind_cross_model_geometry_sweep.py` — the v4 sweep script (single file, stdlib + torch + sklearn)
