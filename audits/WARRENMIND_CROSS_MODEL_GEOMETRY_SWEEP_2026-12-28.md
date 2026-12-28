@@ -54,6 +54,27 @@ Full per-layer numbers in `results/results_warrenmind_cross_model_geometry_sweep
 
 v4 ran with the 7B model fully on CPU (bf16, eager) and the 1.5B on GPU after five CUDA-OOM autopsies showed every automatic placement over-seats a 16 GB card alongside resident services. ~15.3 h wall. Future iterations of this rig are planned to run quantized models on GPU end-to-end (measurement tensors unquantized).
 
+## Addendum (2026-12-28, same day): NF4 quantization treatment arm — discrimination survives 4-bit
+
+After the sweep closed, the donor model (7B) was re-run on the L=384 arm as a **single-variable quantization treatment**: weights quantized to NF4 (bitsandbytes double-quant, compute dtype bf16), fully GPU-resident, versus the banked bf16-CPU receipt as control. The recipient (1.5B) stayed bf16-GPU exactly as banked. Chunks are bit-identical to the banked run (deterministic corpus + tokenizer, seed 42).
+
+| metric (L=384) | bf16 banked control (L17, [range]) | NF4 treatment (L17, [range]) |
+|---|---|---|
+| top1@10 | 5 [3–6] | 6 [3–6] |
+| top1@50 | 23 [18–24] | 25 [20–26] |
+| top1@100 | 36 [36–47] | 36 [36–49] |
+| top1@250 | 58 [58–72] | 59 [59–71] |
+| top1@400 | 80 [79–86] | 78 [78–87] |
+| MRR@10 | 0.0278 [0.0241–0.0292] | 0.0243 [0.0167–0.0249] |
+| held-out cos | 0.7697 [0.641–0.770] | 0.7693 [0.661–0.769] |
+
+**Findings:**
+
+6. **NF4 4-bit weight quantization does not damage the cross-model geometry.** Every metric delta between the quantized treatment and the bf16 control is within the run-to-run noise already measured between replicated bf16 runs; layer 17's transported held-out cosine matches the unquantized receipt to the third decimal (0.7693 vs 0.7697). The discrimination threshold located in finding 3 is a property of the representational geometry, not of the weight precision.
+7. **The GPU-quantized lane is ~200× faster than the CPU lane for this arm.** Forward compute: 92 s (7B NF4, GPU) + 18 s (1.5B bf16, GPU) = 110 s, versus an estimated 6–8 h on the CPU lane (139 s wall including model loads). This removes the compute wall for deeper granularity arms.
+
+Artifacts: `experiments/exp_warrenmind_nf4_quantization_arm.py`, `results/results_warrenmind_nf4_quantization_arm_2026-12-28.json` (+ `.sha256`).
+
 ## Artifacts
 
 - `experiments/exp_warrenmind_cross_model_geometry_sweep.py` — the v4 sweep script (single file, stdlib + torch + sklearn)
