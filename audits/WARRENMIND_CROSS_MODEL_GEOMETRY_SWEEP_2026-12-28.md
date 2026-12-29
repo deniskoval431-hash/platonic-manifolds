@@ -146,6 +146,8 @@ C2. **Cross-family transport with native tokenizers is strong and metric-preserv
 
 C3. **Residual structure worth keeping:** a mild dip at L=384 mid-layers (78–94 vs 91–100 elsewhere) and consistently slightly weaker late layers in the same-family arms. Small, replicated, unexplained — left on the record.
 
+**Post-review measurement (2026-12-29, answering Neutrino's distance-preservation challenge):** pairwise-distance Spearman correlation between donor test rows and their transported recipient queries, computed from the committed matrices (no GPU needed): **same-family 0.14–0.23, cross-family 0.08–0.10.** The transport preserves *neighborhood/ranking* (near-ceiling Hits@10, elevated first-neighbor cosine) but **does not preserve global distance structure in either regime.** The phrase "metric-preserving" in C2 is corrected accordingly: retrieval and adjacency transfer; pairwise geometry does not.
+
 Open item, stated honestly: the bf16-vs-NF4 equivalence now rests on the cosine identity (three decimals) and not yet on a corrected-retrieval bf16 control; the GPU cannot hold the 7B in bf16 (see the compute note above), and the layer-split harness for that control is designed but not built.
 
 Artifacts: `experiments/exp_warrenmind_nf4_corrected_arms.py`, `results/rung3c_*.json` (corrected receipts, 6 arms), `results/rung3c_*.npz` (saved matrices).
